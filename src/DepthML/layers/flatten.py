@@ -1,59 +1,120 @@
 from typing import Any
 from .base_layer import BaseLayer
-from DepthTensor import Shape, Device, Tensor, Function
+from depthtensor import Shape, Device, Tensor, Function
+from depthtensor._core.storage import _shares_storage
 from ..utils import get_xp
+from ..utils._grad import is_grad_enabled
 
 import math
 
+###
+###
+###
 
 class FlattenFunc(Function):
+    """
+    Flatten all axes after the batch axis.
+    """
+
     def link(self, y: Tensor, x: Tensor) -> None:
+        """
+        Reshape the output gradient to the input shape.
+
+        Parameters
+        ----------
+        y, x : Tensor
+            Output and input tensors.
+        """
         original_shape = x.shape
 
-        def backward() -> None:
-            if not y.requires_grad:
-                return
-            if y.grad is None:
-                y.zero_grad()
-            if x.requires_grad:
-                if x.grad is None:
-                    x.zero_grad()
-
-                grad_reshaped = y.grad.reshape(original_shape)  # type: ignore
-                x.grad += grad_reshaped  # type: ignore
-
-        if x.requires_grad:
-            y.prev = (x,)
-        y.backward = backward
+        x._link_transform_backward(y, lambda grad: grad.reshape(original_shape))
 
     def __call__(self, x: Tensor, differentiate: bool = True) -> Tensor:
-        xp = get_xp(x.data)
-        if not x.data.flags.c_contiguous:
-            x.data = xp.ascontiguousarray(x.data)
+        """
+        Flatten each sample into contiguous storage.
 
-        N = x.shape[0]
-        out_data = x.data.reshape(N, -1)
+        Parameters
+        ----------
+        x : Tensor
+            Input of shape (N, ...).
+        differentiate : bool, optional
+            Connect the output to the input for backpropagation.
 
-        y = Tensor(out_data, requires_grad=x.requires_grad, device=x.device)
+        Returns
+        -------
+        Tensor
+            Output of shape (N, out_features).
+        """
+        data = get_xp(x.data).ascontiguousarray(x.data)
+        out_data = data.reshape(x.shape[0], math.prod(x.shape[1:]))
 
-        if x.requires_grad and differentiate:
+        y = Tensor(out_data, requires_grad=x.requires_grad and is_grad_enabled(), device=x.device)
+        if _shares_storage(x.data, y.data):
+            y._version_counter = x._version_counter
+
+        if y.requires_grad and differentiate:
             self.link(y, x)
 
         return y
 
+###
+###
+###
 
 flatten_op = FlattenFunc()
 
-
 class Flatten(BaseLayer):
-    def __init__(self, name: str = "layer", trainable: bool = False) -> None:
-        super().__init__(name, trainable)
+    """
+    Flatten each sample, preserving the batch axis.
+    """
+
+    def __init__(self, name: str = "layer", training: bool = True) -> None:
+        """
+        Create a flattening layer.
+
+        Parameters
+        ----------
+        name : str, optional
+            Layer name.
+        training : bool, optional
+            Initial training mode.
+        """
+        super().__init__(name=name, training=training)
 
     def __call__(self, X: Tensor, **kwargs: Any) -> Tensor:
+        """
+        Flatten each sample.
+
+        Parameters
+        ----------
+        X : Tensor
+            Input of shape (N, ...).
+
+        Returns
+        -------
+        Tensor
+            Output of shape (N, out_features).
+        """
         return flatten_op(X)
 
     def build(self, input_shape: Shape, device: Device, **kwargs: Any) -> None:
-        pass
+        """
+        Mark the layer as built.
+        """
+        self.built = True
 
     def compute_output_shape(self, input_shape: Shape, **kwargs: Any) -> Shape:
+        """
+        Multiply all sample dimensions.
+
+        Parameters
+        ----------
+        input_shape : tuple[int, ...]
+            Sample shape (...).
+
+        Returns
+        -------
+        tuple[int, ...]
+            Output sample shape (out_features,).
+        """
         return (math.prod(input_shape),)

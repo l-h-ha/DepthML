@@ -1,9 +1,16 @@
-from typing import Any
-from abc import abstractmethod
 from ..block import Block
-from ..typing import tensor_types
-
 
 class BaseLayer(Block):
-    def __init__(self, name: str = "layer", trainable: bool = True) -> None:
-        super().__init__(name=name, trainable=trainable)
+    """
+    Base class for layers.
+
+    Parameters
+    ----------
+    name : str, optional
+        Layer name.
+    training : bool, optional
+        Initial training mode.
+    """
+
+    def __init__(self, name: str = "base_layer", training: bool = True) -> None:
+        super().__init__(name=name, training=training)

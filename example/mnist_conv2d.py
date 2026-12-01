@@ -1,23 +1,13 @@
-from src import depthml as dml
-from src.depthml.utils import get_xp
 from .utils import load_mnist
 
-import DepthTensor as dt
+import depthml as dml
 import numpy as np
 import time
 
-(X_train, y_train), (X_test, y_test) = load_mnist()
-
-
-def one_hot(y, classes=10):
-    return np.eye(classes)[y]
-
-
-y_train = one_hot(y_train)
-y_test = one_hot(y_test)
+(X_train, y_train), _ = load_mnist()
+y_train = np.eye(10, dtype=np.float32)[y_train]
 
 model = dml.Sequential(
-    dml.Input((1, 28, 28)),
     dml.Conv2d(filters=32, kernel_size=3, stride=1, padding=1),
     dml.LeakyReLU(),
     dml.Conv2d(filters=64, kernel_size=3, stride=2, padding=1),
@@ -26,55 +16,46 @@ model = dml.Sequential(
     dml.Linear(units=128),
     dml.LeakyReLU(),
     dml.Linear(units=10),
-    device="gpu",
+    device="cuda",
 )
-
+model.build((1, 28, 28))
 
 optim = dml.SGD(parameters=model.parameters(), learning_rate=0.01, momentum=0.9)
 criterion = dml.SoftmaxCategoricalCrossentropy()
 
 BATCH_SIZE = 32
-BATCH_STEP = len(X_train) // BATCH_SIZE
 EPOCHS = 5
 
 for epoch in range(EPOCHS):
     start_time = time.time()
+
     total_acc = 0
     total_loss = 0
 
-    indices = np.arange(len(X_train))
-    np.random.shuffle(indices)
+    xp = dml.get_xp(model.layers[0].w.data)
 
-    xp = get_xp(model.layers[1].w.data)
-
-    for i in range(0, len(X_train), BATCH_SIZE):
-        batch_idx = indices[i : i + BATCH_SIZE]
-
-        X_batch = X_train[batch_idx]
-        y_batch = y_train[batch_idx]
-
-        X_batch = dt.Tensor(X_batch, device=model.device)
-        y_batch = dt.Tensor(y_batch, device=model.device)
-
+    for X_batch, y_batch in dml.batches(
+        X_train, y_train, batch_size=BATCH_SIZE, shuffle=True, device=model.device
+    ):
         optim.zero_grad()
 
         y_pred = model(X_batch)
         loss = criterion(y_batch, y_pred)
 
-        dt.differentiate(loss)
+        loss.backward()
         dml.clip_grad_norm(optim.parameters, max_norm=1.0)
         optim.step()
 
-        total_loss += loss.data
+        total_loss += loss.data * X_batch.shape[0]
 
         predictions = xp.argmax(y_pred.data, axis=1)
         targets = xp.argmax(y_batch.data, axis=1)
-        total_acc += xp.mean(predictions == targets)
+        total_acc += xp.sum(predictions == targets)
 
         del y_pred
 
-    avg_epoch_acc = total_acc.item() / BATCH_STEP
-    avg_epoch_loss = total_loss.item() / BATCH_STEP
+    avg_epoch_acc = total_acc.item() / len(X_train)
+    avg_epoch_loss = total_loss.item() / len(X_train)
 
     optim.learning_rate *= 0.2
 

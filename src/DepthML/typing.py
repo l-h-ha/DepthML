@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from .losses.base_loss import BaseLoss
     from .initializers.base_initializer import BaseInitializer
 
-from DepthTensor import typing as tensor_types
+from depthtensor import typing as tensor_types
 
 BlockLike: TypeAlias = "Block"
 ActivationLike: TypeAlias = "BaseActivation"

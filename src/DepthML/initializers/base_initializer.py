@@ -1,11 +1,26 @@
 from abc import abstractmethod
 from ..typing import tensor_types
 
-from DepthTensor import Tensor
+from depthtensor import Tensor
 
+###
+###
+###
 
 class BaseInitializer:
+    """
+    Base class for tensor initializers.
+    """
+
     def __init__(self, name: str = "initializer") -> None:
+        """
+        Set the initializer name.
+
+        Parameters
+        ----------
+        name : str, optional
+            Initializer name. Defaults to initializer.
+        """
         self.name = name
 
     @abstractmethod
@@ -15,9 +30,39 @@ class BaseInitializer:
         device: tensor_types.Device,
         requires_grad: bool,
     ) -> Tensor:
+        """
+        Initialize a tensor.
+
+        Parameters
+        ----------
+        shape : Shape
+            Output shape.
+        device : Device
+            Tensor device.
+        requires_grad : bool
+            Track gradients for the new tensor.
+
+        Returns
+        -------
+        Tensor
+            Initialized tensor.
+        """
         raise NotImplementedError
 
     def compute_fans(self, shape: tensor_types.Shape) -> tuple[float, float]:
+        """
+        Compute the fan-in and fan-out for a weight shape.
+
+        Parameters
+        ----------
+        shape : Shape
+            Shape (in, out) for linear weights or (out, in, height, width) for filters.
+
+        Returns
+        -------
+        tuple[float, float]
+            Input and output channel counts times the filter area for convolution.
+        """
         if len(shape) == 2:
             # linear Layer: (in, out)
             fan_in = shape[0]
@@ -34,4 +79,4 @@ class BaseInitializer:
             fan_in = shape[0]
             fan_out = shape[0]
 
-        return fan_in, fan_out
+        return float(fan_in), float(fan_out)

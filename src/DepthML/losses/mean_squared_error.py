@@ -1,70 +1,115 @@
+from contextvars import ContextVar
+from typing import Any
+
 from .base_loss import BaseLoss
-from DepthTensor import Tensor, Function
+from ..enums import Reduction
+from ..utils._reshape import reshape_op
 
-import weakref
+from depthtensor import DEVICE_MISMATCH_MSG, DeviceMismatch, Tensor, subtract
 
+###
+###
+###
 
-class MSEFunc(Function):
-    def link(self, L: Tensor, y_true: Tensor, y_pred: Tensor) -> None:
-        L_ref = weakref.ref(L)
+_evaluation_batch_size: ContextVar[int | None] = ContextVar("depthml_evaluation_batch_size", default=None)
 
-        def backward() -> None:
-            L = L_ref()
-            if L is None:
-                return
+def _expand_samples(tensor: Tensor, ndim: int) -> Tensor:
+    axes = (1,) * (ndim - tensor.ndim)
+    return reshape_op(tensor, (tensor.shape[0], *axes, *tensor.shape[1:]))
 
-            L_grad = L.grad
+def _integer_difference(y_true: Tensor, y_pred: Tensor) -> Tensor:
+    size = max(y_true.dtype.itemsize, y_pred.dtype.itemsize)
+    if size < 8:
+        return subtract(y_true, y_pred, dtype="int64" if size < 4 else "float64")
 
-            # dy_pred = (2/N) * (y_pred - y_true)
-            if y_pred.requires_grad:
-                if y_pred.grad is None:
-                    y_pred.zero_grad()
+    if y_true.device != y_pred.device:
+        raise DeviceMismatch(DEVICE_MISMATCH_MSG)
 
-                n = y_pred.size
-                factor = 2.0 / n
+    left = y_true.data.astype("int64" if y_true.dtype.kind == "i" else "uint64", copy=False)
+    right = y_pred.data.astype("int64" if y_pred.dtype.kind == "i" else "uint64", copy=False)
 
-                # Gradient calculation
-                grad = factor * (y_pred.data - y_true.data)
-                y_pred.grad += L_grad * grad  # type: ignore
+    high = (left >> 32).astype("float64") - (right >> 32).astype("float64")
+    low = (left & 0xFFFFFFFF).astype("float64") - (right & 0xFFFFFFFF).astype("float64")
+    return Tensor(high * 2**32 + low, device=y_pred.device)
 
-            # dy_true = (2/N) * (y_true - y_pred)
-            if y_true.requires_grad:
-                if y_true.grad is None:
-                    y_true.zero_grad()
-
-                n = y_true.size
-                factor = 2.0 / n
-
-                grad = factor * (y_true.data - y_pred.data)
-                y_true.grad += L_grad * grad  # type: ignore
-
-        prev = []
-        if y_true.requires_grad:
-            prev.append(y_true)
-        if y_pred.requires_grad:
-            prev.append(y_pred)
-        L.prev = tuple(prev)
-        L.backward = backward
-
-    def __call__(self, y_true: Tensor, y_pred: Tensor) -> Tensor:
-        diff = y_true.data - y_pred.data
-        loss_data = (diff**2).mean()
-
-        requires_grad = y_pred.requires_grad or y_true.requires_grad
-        L = Tensor(loss_data, requires_grad=requires_grad)
-
-        if requires_grad:
-            self.link(L, y_true, y_pred)
-
-        return L
-
-
-mse_op = MSEFunc()
-
+###
+###
+###
 
 class MeanSquaredError(BaseLoss):
-    def __init__(self, name: str = "mean_squared_error") -> None:
-        super().__init__(name)
+    """
+    Square the difference between targets and predictions.
+
+    Parameters
+    ----------
+    name : str, optional
+        Loss name.
+    reduction : Reduction, optional
+        Sum, mean, or no reduction over the squared differences.
+    training : bool, optional
+        Training mode.
+    """
+
+    def __init__(
+        self,
+        name: str = "mean_squared_error",
+        reduction: Reduction = Reduction.MEAN,
+        training: bool = True,
+    ) -> None:
+        super().__init__(name=name, training=training)
+        self.reduction = reduction
+
+    def compute_output_shape(
+        self, input_shape: tuple[int, ...], **kwargs: Any
+    ) -> tuple[int, ...]:
+        if self.reduction == Reduction.NONE:
+            return input_shape
+
+        return ()
 
     def __call__(self, y_true: Tensor, y_pred: Tensor) -> Tensor:
-        return mse_op(y_true, y_pred)
+        """
+        Compute squared error.
+
+        Parameters
+        ----------
+        y_true : Tensor
+            Target values.
+        y_pred : Tensor
+            Predictions. Must broadcast with `y_true`.
+
+        Returns
+        -------
+        Tensor
+            Scalar loss or element-wise errors.
+        """
+        batch_size = _evaluation_batch_size.get()
+        if (
+            batch_size is not None
+            and y_true.ndim > 0
+            and y_pred.ndim > 0
+            and y_true.shape[0] == y_pred.shape[0] == batch_size
+        ):
+            if y_true.ndim < y_pred.ndim:
+                y_true = _expand_samples(y_true, y_pred.ndim)
+            elif y_pred.ndim < y_true.ndim:
+                y_pred = _expand_samples(y_pred, y_true.ndim)
+
+        if y_true.dtype.kind in "biu" and y_pred.dtype.kind in "biu":
+            diff = _integer_difference(y_true, y_pred)
+        else:
+            diff = y_true - y_pred
+
+        raw_loss = diff**2
+
+        if self.reduction == Reduction.MEAN:
+            loss = raw_loss.mean()
+        elif self.reduction == Reduction.SUM:
+            loss = raw_loss.sum()
+        elif self.reduction == Reduction.NONE:
+            loss = raw_loss
+        else:
+            raise ValueError(f"Unsupported reduction: {self.reduction}")
+
+        loss._loss_reduction = self.reduction
+        return loss

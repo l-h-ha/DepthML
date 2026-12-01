@@ -3,5 +3,5 @@
 
 build/
 venv/
-src/Depth.egg-info
+*.egg-info/
 dist/

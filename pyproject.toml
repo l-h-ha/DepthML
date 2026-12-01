@@ -1,15 +1,16 @@
 [build-system]
-requires = ["setuptools>=61.0.0"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "DepthML"
-version = "0.2.0"
+version = "0.3.0"
+description = "Neural network layers, losses, and optimizers for DepthTensor"
 readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
-    "numpy>=2.3.1",
-    "depthtensor>=2.0.2"
+    "numpy",
+    "depthtensor>=3.0.0,<4"
 ]
-
-[tool.setuptools.packages.find]
-where = ["src"]
