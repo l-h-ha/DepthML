@@ -12,5 +12,5 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "numpy",
-    "depthtensor>=3.0.0,<4"
+    "depthtensor>=3.0.1,<4"
 ]

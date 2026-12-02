@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `Embedding`, `LayerNorm`, and `MultiheadAttention`.
 - Add `RNN`, `GRU`, and `LSTM`.
-- Add `model.to(device)` and `no_grad()`.
+- Add `model.to(device)` and `no_grad()`. Require DepthTensor 3.0.1.
 - Add dataset loading and padding masks for variable-length batches.
 - Add accuracy, MAE, and MSE metrics.
 - Add step and cosine learning-rate schedules.

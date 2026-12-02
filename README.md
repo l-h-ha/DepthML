@@ -8,7 +8,7 @@ Neural network layers, losses, and optimizers for [DepthTensor](https://github.c
 python -m pip install "depthml==0.3.0"
 ```
 
-DepthML 0.3.0 requires DepthTensor 3.0 or later in the 3.x series. To install both from sibling checkouts, run this from the DepthML root.
+DepthML 0.3.0 requires DepthTensor 3.0.1 or later in the 3.x series. To install both from sibling checkouts, run this from the DepthML root.
 
 ```sh
 python -m pip install ../DepthTensor .
